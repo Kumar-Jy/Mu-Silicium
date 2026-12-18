@@ -105,18 +105,25 @@ X509ConstructCertificateStackV (
   UINT8  *Cert;
   UINTN  CertSize;
   X509   *X509Cert;
+  UINTN  CertIndex; // MU_CHANGE
 
   STACK_OF (X509)  *CertStack;
   BOOLEAN  Status;
+  BOOLEAN  NewlyAllocated; // MU_CHANGE
 
   //
   // Check input parameters.
   //
   if (X509Stack == NULL) {
+    DEBUG ((DEBUG_ERROR, "[%a] X509ConstructCertificateStackV X509Stack is NULL\n", gEfiCallerBaseName)); // MU_CHANGE
     return FALSE;
   }
 
   Status = FALSE;
+  // MU_CHANGE [BEGIN]
+  CertIndex      = 0;
+  NewlyAllocated = FALSE;
+  // MU_CHANGE [END]
 
   //
   // Initialize X509 stack object.
@@ -125,9 +132,18 @@ X509ConstructCertificateStackV (
   if (CertStack == NULL) {
     CertStack = sk_X509_new_null ();
     if (CertStack == NULL) {
+      DEBUG ((DEBUG_ERROR, "[%a] X509ConstructCertificateStackV failed to allocate X509 stack\n", gEfiCallerBaseName)); // MU_CHANGE
       return Status;
     }
+
+    NewlyAllocated = TRUE; // MU_CHANGE
   }
+
+  // MU_CHANGE [BEGIN] - An empty certificate list (only the NULL terminator) is
+  // a valid request that yields an empty stack; default to success now that the
+  // stack is allocated. Per-certificate failures below set Status = FALSE.
+  Status = TRUE;
+  // MU_CHANGE [END]
 
   while (TRUE) {
     //
@@ -135,11 +151,13 @@ X509ConstructCertificateStackV (
     //
     Cert = VA_ARG (Args, UINT8 *);
     if (Cert == NULL) {
+      DEBUG ((DEBUG_ERROR, "[%a] X509ConstructCertificateStackV reached end of list after %Lu certs\n", gEfiCallerBaseName, (UINT64)CertIndex)); // MU_CHANGE
       break;
     }
 
     CertSize = VA_ARG (Args, UINTN);
     if (CertSize == 0) {
+      Status = FALSE; // MU_CHANGE - a supplied certificate with size 0 is a failure
       break;
     }
 
@@ -164,10 +182,19 @@ X509ConstructCertificateStackV (
     // Insert the new X509 object into X509 stack object.
     //
     sk_X509_push (CertStack, X509Cert);
+    CertIndex++; // MU_CHANGE
   }
 
   if (!Status) {
-    sk_X509_pop_free (CertStack, X509_free);
+    // MU_CHANGE [BEGIN]
+    if (NewlyAllocated) {
+      DEBUG ((DEBUG_ERROR, "[%a] X509ConstructCertificateStackV failed, freeing newly allocated stack\n", gEfiCallerBaseName));
+      sk_X509_pop_free (CertStack, X509_free);
+    } else {
+      DEBUG ((DEBUG_ERROR, "[%a] X509ConstructCertificateStackV failed, preserving pre-existing stack\n", gEfiCallerBaseName));
+    }
+
+    // MU_CHANGE [END]
   } else {
     *X509Stack = (UINT8 *)CertStack;
   }
@@ -287,10 +314,10 @@ X509GetSubjectName (
   IN OUT  UINTN        *SubjectSize
   )
 {
-  BOOLEAN    Status;
-  X509       *X509Cert;
-  X509_NAME  *X509Name;
-  UINTN      X509NameSize;
+  BOOLEAN          Status;
+  X509             *X509Cert;
+  CONST X509_NAME  *X509Name;
+  UINTN            X509NameSize;
 
   //
   // Check input parameters.
@@ -380,15 +407,15 @@ InternalX509GetNIDName (
   IN OUT  UINTN        *CommonNameSize
   )
 {
-  RETURN_STATUS    ReturnStatus;
-  BOOLEAN          Status;
-  X509             *X509Cert;
-  X509_NAME        *X509Name;
-  INT32            Index;
-  INTN             Length;
-  X509_NAME_ENTRY  *Entry;
-  ASN1_STRING      *EntryData;
-  UINT8            *UTF8Name;
+  RETURN_STATUS          ReturnStatus;
+  BOOLEAN                Status;
+  X509                   *X509Cert;
+  CONST X509_NAME        *X509Name;
+  INT32                  Index;
+  INTN                   Length;
+  CONST X509_NAME_ENTRY  *Entry;
+  CONST ASN1_STRING      *EntryData;
+  UINT8                  *UTF8Name;
 
   ReturnStatus = RETURN_INVALID_PARAMETER;
   UTF8Name     = NULL;
@@ -609,6 +636,14 @@ RsaGetPublicKeyFromX509 (
   // Check input parameters.
   //
   if ((Cert == NULL) || (RsaContext == NULL)) {
+    return FALSE;
+  }
+
+  //
+  // If CertSize is 0, return FALSE to be safe.
+  //
+  if (CertSize == 0) {
+    *RsaContext = NULL;
     return FALSE;
   }
 
@@ -933,6 +968,14 @@ EcGetPublicKeyFromX509 (
     return FALSE;
   }
 
+  //
+  // If CertSize is 0, return FALSE to be safe.
+  //
+  if (CertSize == 0) {
+    *EcContext = NULL;
+    return FALSE;
+  }
+
   Pkey     = NULL;
   X509Cert = NULL;
 
@@ -1176,10 +1219,10 @@ X509GetIssuerName (
   IN OUT  UINTN        *CertIssuerSize
   )
 {
-  BOOLEAN    Status;
-  X509       *X509Cert;
-  X509_NAME  *X509Name;
-  UINTN      X509NameSize;
+  BOOLEAN          Status;
+  X509             *X509Cert;
+  CONST X509_NAME  *X509Name;
+  UINTN            X509NameSize;
 
   //
   // Check input parameters.
@@ -1325,6 +1368,55 @@ _Exit:
 }
 
 /**
+  Determine whether the provider supports verification with a public key.
+
+  This does not authenticate the certificate or enforce enrollment policy.
+  Support for a key does not imply support for every digest/signature scheme.
+
+  @param[in]  Cert      Pointer to the DER-encoded X.509 certificate.
+  @param[in]  CertSize  Size of Cert in bytes.
+
+  @retval TRUE   The public key is valid and verification can be initialized.
+  @retval FALSE  The input is invalid or verification is not supported.
+**/
+BOOLEAN
+EFIAPI
+X509IsPublicKeySupported (
+  IN CONST UINT8  *Cert,
+  IN UINTN        CertSize
+  )
+{
+  BOOLEAN       Supported;
+  EVP_PKEY      *PublicKey;
+  EVP_PKEY_CTX  *KeyContext;
+  EVP_MD_CTX    *VerifyContext;
+  X509          *X509Cert;
+
+  if ((Cert == NULL) || (CertSize == 0)) {
+    return FALSE;
+  }
+
+  X509Cert = NULL;
+  if (!X509ConstructCertificate (Cert, CertSize, (UINT8 **)&X509Cert)) {
+    return FALSE;
+  }
+
+  PublicKey     = X509_get_pubkey (X509Cert);
+  KeyContext    = NULL;
+  VerifyContext = EVP_MD_CTX_new ();
+  Supported     = (BOOLEAN)(
+                            (PublicKey != NULL) && (VerifyContext != NULL) &&
+                            (EVP_DigestVerifyInit (VerifyContext, &KeyContext, NULL, NULL, PublicKey) == 1) &&
+                            (EVP_PKEY_public_check (KeyContext) == 1)
+                            );
+
+  EVP_MD_CTX_free (VerifyContext);
+  EVP_PKEY_free (PublicKey);
+  X509_free (X509Cert);
+  return Supported;
+}
+
+/**
   Retrieve Extension data from one X.509 certificate.
 
   @param[in]      Cert             Pointer to the DER-encoded X509 certificate.
@@ -1360,11 +1452,11 @@ X509GetExtensionData (
   X509     *X509Cert;
 
   CONST STACK_OF (X509_EXTENSION) *Extensions;
-  ASN1_OBJECT        *Asn1Obj;
-  ASN1_OCTET_STRING  *Asn1Oct;
-  X509_EXTENSION     *Ext;
-  UINTN              ObjLength;
-  UINTN              OctLength;
+  CONST ASN1_OBJECT        *Asn1Obj;
+  CONST ASN1_OCTET_STRING  *Asn1Oct;
+  CONST X509_EXTENSION     *Ext;
+  UINTN                    ObjLength;
+  UINTN                    OctLength;
 
   //
   // Check input parameters.

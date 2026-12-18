@@ -28,6 +28,7 @@
 
 [Sources]
   InternalCryptLib.h
+  Info/CryptOpCapabilityNull.c  # MU_CHANGE
   Hash/CryptSha512.c
 
   Hash/CryptMd5Null.c
@@ -49,6 +50,9 @@
   Pk/CryptDhNull.c
   Pk/CryptX509Null.c
   Pk/CryptAuthenticodeNull.c
+  Pk/CryptTrustAnchorNull.c # MU_CHANGE
+  Hash/CryptHashAllNull.c # MU_CHANGE
+  Pk/CryptAuthenticodeHashNull.c # MU_CHANGE
   Pk/CryptTsNull.c
   Pem/CryptPemNull.c
   Rand/CryptRandNull.c
@@ -83,6 +87,6 @@
   # suppress the following warnings so we do not break the build with warnings-as-errors:
   #
   GCC:*_CLANGDWARF_*_CC_FLAGS = -std=c99 -Wno-error=incompatible-pointer-types
-  GCC:*_CLANGPDB_*_CC_FLAGS = -std=c99 -Wno-error=incompatible-pointer-types
+  GCC:*_CLANGPDB_*_CC_FLAGS = -std=c99 -Wno-error=incompatible-pointer-types -Wno-macro-redefined
 
   XCODE:*_*_*_CC_FLAGS = -std=c99
