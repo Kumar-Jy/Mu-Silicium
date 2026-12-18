@@ -47,7 +47,9 @@ jobs:
           fetch-depth: 0
 
       - name: Set up build environment once
-        run: bash ./setup_env.sh -p apt
+        run: |
+          sudo apt-get update
+          bash ./setup_env.sh -p apt
 
       - name: Build all nabu variants sequentially
         run: |
