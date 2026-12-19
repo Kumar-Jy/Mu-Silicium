@@ -106,6 +106,7 @@ jobs:
                 fd_name="SM8150_EFI_PStore_nSB.fd"
               fi
               cp Build/nabuPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd "out/$name/$fd_name"
+              python3 Resources/Scripts/check_nabu_pstore.py "out/$name/$fd_name"
             fi
 
             (cd "out/$name" && sha256sum * > SHA256SUMS)
